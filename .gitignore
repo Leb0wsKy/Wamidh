@@ -27,3 +27,5 @@ report/*.log
 report/*.bbl
 report/*.blg
 report/*.out
+# Clés des ESP32
+firmware/**/secrets.h

@@ -45,7 +45,7 @@ Start-Window "Wamidh backend" "& '$py' -m wamidh_backend" $repo
 Start-Sleep -Seconds 3
 
 Write-Host "3/4 five virtual nodes ..."
-Start-Window "Wamidh sensors" "& '$py' -m wamidh_sim.run" $repo
+Start-Window "Wamidh sensors" "`$env:WAMIDH_SIM_SKIP='1'; & '$py' -m wamidh_sim.run" $repo
 
 Write-Host "4/4 web app on http://127.0.0.1:5173 ..."
 Start-Window "Wamidh web" "npx vite --host 127.0.0.1 --port 5173" (Join-Path $repo "web")

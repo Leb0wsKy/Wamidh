@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,7 +69,11 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     cfg, registry = load(args.config)
-    fleet = Fleet([VirtualNode(entry, cfg) for entry in registry["nodes"]])
+    # Capteurs joués par du vrai matériel (firmware/outils/pont_station.py) : pas simulés.
+    skip = {int(x) for x in os.environ.get("WAMIDH_SIM_SKIP", "").split(",") if x.strip()}
+    if skip:
+        logging.info("fleet: capteurs reels, non simules : %s", sorted(skip))
+    fleet = Fleet([VirtualNode(e, cfg) for e in registry["nodes"] if int(e["node_id"]) not in skip])
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None  # aiomqtt
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(fleet.run(cfg), loop_factory=loop_factory)
