@@ -52,10 +52,45 @@ describe('SensorDetails', () => {
     expect(tile('flame')).toHaveAttribute('data-tone', 'fire')
   })
 
-  it('shows no camera information: it stays on the node (ADR 0001)', () => {
+  it('shows no camera section while the camera was never consulted', () => {
     render(<SensorDetails node={node} now={NOW} onClose={() => {}} />)
 
     expect(screen.queryByText(/camera/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the camera verdict and its photo when the camera confirmed the fire', () => {
+    const camera = {
+      verdict: 'fire' as const,
+      ts: '2026-10-05T12:09:40Z',
+      cam_prob: 0.97,
+      cam_tries: 1,
+      has_photo: true,
+    }
+    render(<SensorDetails node={{ ...node, camera }} now={NOW} onClose={() => {}} />)
+
+    const section = screen.getByTestId('camera')
+    expect(section).toHaveAttribute('data-verdict', 'fire')
+    expect(section).toHaveTextContent('Camera sees a fire')
+    expect(section).toHaveTextContent('fire 97 %')
+    expect(screen.getByRole('img', { name: 'Photo from sensor 4' })).toHaveAttribute(
+      'src',
+      '/api/v1/nodes/4/photo?v=2026-10-05T12%3A09%3A40Z',
+    )
+  })
+
+  it('says when the camera saw no fire although the sensors insisted', () => {
+    const camera = {
+      verdict: 'no_fire' as const,
+      ts: '2026-10-05T12:09:40Z',
+      cam_prob: 0.08,
+      cam_tries: 3,
+      has_photo: false,
+    }
+    render(<SensorDetails node={{ ...node, camera }} now={NOW} onClose={() => {}} />)
+
+    expect(screen.getByTestId('camera')).toHaveTextContent('Camera sees no fire')
+    expect(screen.getByTestId('camera')).toHaveTextContent('3 photo(s)')
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
   it('shows state, location, history and health', () => {

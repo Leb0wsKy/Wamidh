@@ -21,6 +21,7 @@ import yaml
 from wamidh_spread.engine import SpreadEngine
 
 from wamidh_backend.app import MqttSettings, create_app
+from wamidh_backend.camera import PhotoStore
 from wamidh_backend.core import Core, NodeInfo
 from wamidh_backend.db import check_reachable, database_url, is_postgres
 from wamidh_backend.routing import RoadGraph
@@ -139,6 +140,8 @@ def main() -> None:
         weather=weather,
         spread=spread,
         spread_refresh_s=float(cfg.get("spread", {}).get("refresh_s", 0)),
+        # Latest camera photo per node (prototype node, Fire_CV); data/ is git-ignored.
+        photos=PhotoStore(REPO / "data" / "dev" / "photos"),
     )
     server = uvicorn.Server(
         uvicorn.Config(app, host=cfg["http"]["host"], port=cfg["http"]["port"], loop="none")

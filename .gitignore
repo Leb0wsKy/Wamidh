@@ -29,3 +29,8 @@ report/*.blg
 report/*.out
 # Clés des ESP32
 firmware/**/secrets.h
+# Fire_CV: dataset, environment and training outputs (results/ and the C header are committed)
+Fire_CV/fire_dataset/
+Fire_CV/.venv/
+Fire_CV/build/
+Fire_CV/build_log.txt

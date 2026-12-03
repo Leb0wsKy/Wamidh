@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SensorNode } from '../api/types'
+import type { NodeCamera, SensorNode } from '../api/types'
 import { nodeStyle } from '../domain/nodeState'
 import { readingTone, type Tone } from '../domain/readings'
 import { shortAgo, timeUnits } from '../domain/status'
@@ -43,6 +43,52 @@ function Tile({
       <span className="truncate text-[11px] font-medium text-ink-2">{label}</span>
       {children}
     </div>
+  )
+}
+
+const VERDICT: Record<NodeCamera['verdict'], { key: string; tone: Tone }> = {
+  fire: { key: 'popup.cameraFire', tone: 'fire' },
+  no_fire: { key: 'popup.cameraNoFire', tone: 'alert' },
+  unavailable: { key: 'popup.cameraUnavailable', tone: 'normal' },
+}
+
+/** What the node's camera saw when it checked the fire, with its last photo. */
+function CameraSection({
+  node,
+  camera,
+  ago,
+}: {
+  node: SensorNode
+  camera: NodeCamera
+  ago: (iso: string) => string
+}) {
+  const { t } = useTranslation()
+  const v = VERDICT[camera.verdict]
+  return (
+    <section data-testid="camera" data-verdict={camera.verdict}>
+      <h4 className="eg-label mb-1">{t('popup.camera')}</h4>
+      <div
+        className={`flex flex-wrap items-baseline gap-x-2 rounded-md border px-2.5 py-1.5 ${TILE[v.tone]}`}
+      >
+        <span className="font-semibold">{t(v.key)}</span>
+        {camera.cam_prob != null && (
+          <span dir="ltr" className="text-xs tabular-nums">
+            {t('popup.cameraProb', { p: Math.round(camera.cam_prob * 100) })}
+          </span>
+        )}
+        {camera.cam_tries != null && camera.cam_tries > 0 && (
+          <span className="text-xs">{t('popup.cameraTries', { n: camera.cam_tries })}</span>
+        )}
+        <span className="ms-auto text-xs text-ink-2 tabular-nums">{ago(camera.ts)}</span>
+      </div>
+      {camera.has_photo && (
+        <img
+          src={`/api/v1/nodes/${node.id}/photo?v=${encodeURIComponent(camera.ts)}`}
+          alt={t('popup.photoAlt', { node: node.id })}
+          className="mt-1.5 aspect-[4/3] w-full rounded-md border border-line bg-paper object-cover"
+        />
+      )}
+    </section>
   )
 }
 
@@ -131,6 +177,8 @@ export function SensorDetails({ node, now, onClose }: Props) {
             </Tile>
           </div>
         </section>
+
+        {node.camera && <CameraSection node={node} camera={node.camera} ago={ago} />}
 
         <section>
           <h4 className="eg-label mb-1">{t('popup.location')}</h4>

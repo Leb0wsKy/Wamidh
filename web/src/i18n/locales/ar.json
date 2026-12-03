@@ -86,7 +86,10 @@
     "fire_spread": "الحريق يمتد: المستشعر {{node}} يرصده",
     "node_lost": "المستشعر {{node}} صامت داخل الحريق (احترق على الأرجح)",
     "crew_assigned": "تولّاها {{crew}}",
-    "public_alert": "بُثّ تنبيه عام (السكان: {{people}})"
+    "public_alert": "بُثّ تنبيه عام (السكان: {{people}})",
+    "camera_fire": "كاميرا المستشعر {{node}} تؤكد الحريق",
+    "camera_no_fire": "كاميرا المستشعر {{node}} لا ترى حريقاً (المستشعرات ما زالت ترصده)",
+    "camera_unavailable": "كاميرا المستشعر {{node}} غير متاحة"
   },
   "roadType": {
     "track": "مسلك غابي",
@@ -213,7 +216,14 @@
     "ago": "منذ {{t}}",
     "health": "الحالة التقنية",
     "temp": "الحرارة",
-    "smoke": "دخان"
+    "smoke": "دخان",
+    "camera": "الكاميرا",
+    "cameraFire": "الكاميرا ترى حريقاً",
+    "cameraNoFire": "الكاميرا لا ترى حريقاً",
+    "cameraUnavailable": "الكاميرا غير متاحة",
+    "cameraProb": "احتمال الحريق {{p}} %",
+    "cameraTries": "عدد الصور: {{n}}",
+    "photoAlt": "صورة المستشعر {{node}}"
   },
   "units": {
     "s": "ث",

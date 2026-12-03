@@ -1,0 +1,47 @@
+# Fire_CV: on-node fire confirmation model for the ESP32-CAM forest node.
+# Run from Fire_CV/:  .venv\Scripts\python -m fire_cv.pipeline
+
+seed: 42
+
+data:
+  root: fire_dataset                 # git-ignored; one folder per class
+  classes:                           # folder -> label (1 = fire)
+    fire_images: 1
+    non_fire_images: 0
+  split: {train: 0.70, val: 0.15, test: 0.15}
+  # Near-duplicate images (same picture resized / re-encoded) are kept in the same split, so the
+  # test set never contains a copy of a training image. Two images are near-duplicates when
+  # their 8x8 average hashes differ by at most this many bits (out of 64).
+  dup_max_bits: 4
+
+model:
+  # The ESP32-CAM squashes its whole 320x240 frame to this size (no crop), so training does
+  # the same: the full picture, aspect ratio not kept.
+  input_size: 96
+  backbone: mobilenet_v2
+  alpha: 0.35                        # width multiplier: smallest MobileNetV2 with ImageNet weights
+  dropout: 0.2
+
+train:
+  batch_size: 32
+  head_epochs: 15                    # backbone frozen
+  finetune_epochs: 20                # last layers of the backbone unfrozen
+  finetune_from_layer: 100           # MobileNetV2 has 154 layers; unfreeze from this index on
+  head_lr: 1.0e-3
+  finetune_lr: 1.0e-5
+  patience: 5                        # early stopping on validation loss
+  augment:
+    flip: true
+    brightness: 0.35                 # +/- share of the range; counters the dark-fire bias
+    contrast: 0.3
+    zoom: 0.10
+    rotation: 0.04                   # fraction of a full turn
+
+export:
+  # Decision threshold on the camera's fire probability. ASSUMPTION: 0.5, not tuned; the
+  # pipeline reports precision / recall at this value on the test set.
+  threshold: 0.5
+  representative_samples: 200        # training images used to calibrate int8 quantization
+  header: ../firmware/wamidh_foret/fire_model.h
+  results: results                   # committed: metrics.json + figures
+  build: build                       # git-ignored: Keras and TFLite files

@@ -12,15 +12,16 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 
 import aiomqtt
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
-from wamidh_contracts import NODE_WILDCARD, parse_node_topic, station_cmd_topic
+from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field, ValidationError
+from wamidh_contracts import NODE_WILDCARD, parse_node_topic, station_cmd_topic, verify
 
 from wamidh_backend.alerts import AlertsConfig, cap_xml, propose
 from wamidh_backend.broadcast import BroadcastProvider, SimulatedBroadcast
+from wamidh_backend.camera import CameraReport, PhotoStore, decode_jpeg
 from wamidh_backend.core import CLOSED, Core, LiveEvent, iso
 from wamidh_backend.history import thin
 from wamidh_backend.routing import RoadGraph
@@ -203,6 +204,7 @@ def create_app(
     weather: WeatherService | None = None,
     spread: SpreadService | None = None,
     spread_refresh_s: float = 0,
+    photos: PhotoStore | None = None,
 ) -> FastAPI:
     crews = crews or []
     zones: ZoneSource = zones_store or store
@@ -212,6 +214,11 @@ def create_app(
     hub = Hub()
     core.restore(store.load_incidents())
     core.restore_memory(store.node_memory())
+    photos = photos or PhotoStore()
+    known = {n.info.node_id for n in core.list_nodes()}
+    for node_id, meta in photos.all_meta().items():
+        if node_id in known:
+            core.node(node_id).camera = meta
     runtime = Runtime(core, store, hub, mqtt, watchdog_tick_s) if mqtt else None
     if runtime:
         core.attach_siren(runtime.siren)
@@ -290,6 +297,36 @@ def create_app(
             }
             for n in core.list_nodes()
         ]
+
+    @app.post("/api/v1/nodes/{node_id}/camera")
+    async def camera_report(
+        node_id: int, body: Annotated[dict[str, Any], Body()]
+    ) -> dict[str, Any]:
+        """The node's camera verdict and photo, forwarded and signed by the station bridge."""
+        if node_id not in {n.info.node_id for n in core.list_nodes()}:
+            raise HTTPException(404, f"node {node_id} not found")
+        # Same rule as telemetry: an unsigned or forged report is refused.
+        if body.get("node_id") != node_id or not verify(body, core.node(node_id).info.key):
+            raise HTTPException(401, "invalid signature")
+        try:
+            report = CameraReport.model_validate(body)
+            jpeg = decode_jpeg(report.jpeg_b64) if report.jpeg_b64 else None
+        except (ValidationError, ValueError) as e:
+            raise HTTPException(422, str(e)) from e
+        meta = report.model_dump(exclude={"jpeg_b64", "sig", "node_id"})
+        photos.save(node_id, meta, jpeg)
+        events, incident_id = core.camera_report(node_id, photos.meta(node_id) or meta, utcnow())
+        await hub.broadcast(events)
+        if incident_id is not None:
+            await publish(incident_id)
+        return {"ok": True, "camera": core.node(node_id).camera}
+
+    @app.get("/api/v1/nodes/{node_id}/photo")
+    def node_photo(node_id: int) -> Response:
+        jpeg = photos.jpeg(node_id)
+        if jpeg is None:
+            raise HTTPException(404, f"no photo for node {node_id}")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/gateways")
     def list_gateways() -> list[dict[str, Any]]:

@@ -1,0 +1,20 @@
+[project]
+name = "fire-cv"
+version = "0.1.0"
+description = "On-node fire confirmation model for the Wamidh ESP32-CAM forest node"
+requires-python = ">=3.11,<3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv", "build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fire_cv"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

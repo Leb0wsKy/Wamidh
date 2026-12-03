@@ -86,7 +86,10 @@
     "fire_spread": "Fire spreading: sensor {{node}} detects it",
     "node_lost": "Sensor {{node}} silent in the fire (probably burned)",
     "crew_assigned": "Taken by {{crew}}",
-    "public_alert": "Public alert broadcast ({{people}} residents)"
+    "public_alert": "Public alert broadcast ({{people}} residents)",
+    "camera_fire": "Sensor {{node}}'s camera confirms the fire",
+    "camera_no_fire": "Sensor {{node}}'s camera sees no fire (the sensors still detect one)",
+    "camera_unavailable": "Sensor {{node}}'s camera is unavailable"
   },
   "roadType": {
     "track": "forest track",
@@ -213,7 +216,14 @@
     "ago": "{{t}} ago",
     "health": "Health",
     "temp": "Temperature",
-    "smoke": "smoke"
+    "smoke": "smoke",
+    "camera": "Camera",
+    "cameraFire": "Camera sees a fire",
+    "cameraNoFire": "Camera sees no fire",
+    "cameraUnavailable": "Camera unavailable",
+    "cameraProb": "fire {{p}} %",
+    "cameraTries": "{{n}} photo(s)",
+    "photoAlt": "Photo from sensor {{node}}"
   },
   "units": {
     "s": "s",

@@ -20,6 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 KEY = os.environ.get("WAMIDH_NODE_KEY", "").encode()
 if not KEY:
@@ -119,6 +120,9 @@ def telemetry(body: bytes, sig: str) -> tuple[int, dict]:
     n.update({k: m[k] for k in ("gas_ratio", "temp_c", "rh_pct", "flame", "fire_prob",
                                 "battery_v", "state")})
     n["rssi"] = m.get("rssi", 0)
+    n["camera"] = m.get("camera") or ""        # avis de la caméra du nœud (vide = pas consultée)
+    n["cam_prob"] = m.get("cam_prob")
+    n["cam_tries"] = m.get("cam_tries", 0)
     n["seen"] = time.time()
     n["hist"] = (n["hist"] + [(m["temp_c"], m["fire_prob"], m["gas_ratio"])])[-HIST:]
     if n["state"] != was:
@@ -135,6 +139,29 @@ def telemetry(body: bytes, sig: str) -> tuple[int, dict]:
                 log(2, f"FEU ! Incident {incident['id']} ouvert par le noeud {nid} - sirene")
     return 200, {"ok": True, "incident": incident.get("id", 0) if incident["active"] else 0,
                  "acked": incident["active"] and incident["acked"]}
+
+
+def image(body: bytes, sig: str) -> tuple[int, dict]:
+    """POST /api/image : photo du nœud, {"node_id","boot","jpeg_b64"} signé comme la télémétrie."""
+    global rejected_total
+    expected = hmac.new(KEY, body, hashlib.sha256).hexdigest()[:32]
+    if not body or len(body) > 60000 or not hmac.compare_digest(expected, sig.lower()):
+        rejected_total += 1
+        log(1, "Photo rejetee : signature invalide")
+        return 401, {"ok": False, "error": "signature"}
+    try:
+        m = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return 400, {"ok": False, "error": "json"}
+    n = nodes.get(m.get("node_id"))
+    if n is None or n["boot"] != m.get("boot"):
+        return 409, {"ok": False, "error": "noeud inconnu ou redemarre"}
+    n["photo_b64"] = m.get("jpeg_b64", "")
+    n["photo_id"] = n.get("photo_id", 0) + 1
+    n["photo_t"] = time.time()
+    log(2, f"Photo du noeud {n['id']} ({len(n['photo_b64']) * 3 // 4} octets), "
+           f"camera : {n.get('camera') or '?'}")
+    return 200, {"ok": True}
 
 
 def status() -> dict:
@@ -154,6 +181,11 @@ def status() -> dict:
                                  "battery_v", "rssi", "received", "lost", "rejected")},
             "hist_t": [h[0] for h in n["hist"]], "hist_p": [h[1] for h in n["hist"]],
             "hist_g": [h[2] for h in n["hist"]],
+            "camera": n.get("camera", ""), "cam_tries": n.get("cam_tries", 0),
+            **({"cam_prob": n["cam_prob"]} if n.get("cam_prob") is not None else {}),
+            "photo_id": n.get("photo_id", 0),
+            **({"photo_age_s": int(now - n["photo_t"]),
+                "photo_bytes": len(n["photo_b64"]) * 3 // 4} if n.get("photo_id") else {}),
         } for n in nodes.values()],
         "journal": [{"age_s": int(now - j["t"]), "level": j["level"], "text": j["text"]}
                     for j in journal],
@@ -174,6 +206,15 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/status":
             with lock:
                 self.reply(200, json.dumps(status()).encode())
+        elif self.path.startswith("/api/photo"):
+            q = parse_qs(urlparse(self.path).query)
+            with lock:
+                n = nodes.get(int(q.get("node", ["0"])[0] or 0))
+                if not n or not n.get("photo_id"):
+                    self.reply(404, b'{"ok":false,"error":"pas de photo"}')
+                    return
+                out = {"node_id": n["id"], "photo_id": n["photo_id"], "jpeg_b64": n["photo_b64"]}
+            self.reply(200, json.dumps(out).encode())
         else:
             self.reply(404, b"introuvable", "text/plain")
 
@@ -182,6 +223,10 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             if self.path == "/api/telemetry":
                 code, out = telemetry(body, self.headers.get("X-Sig", ""))
+                self.reply(code, json.dumps(out).encode())
+                return
+            if self.path == "/api/image":
+                code, out = image(body, self.headers.get("X-Sig", ""))
                 self.reply(code, json.dumps(out).encode())
                 return
             if self.path == "/api/ack" and incident["active"] and not incident["acked"]:

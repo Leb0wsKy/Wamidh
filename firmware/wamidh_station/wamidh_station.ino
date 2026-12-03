@@ -106,6 +106,14 @@ struct Node {
 
   int8_t rssi = 0;
 
+  // Avis de la caméra du nœud (vide = caméra pas consultée) et dernière photo reçue
+  char camera[12] = "";
+  float camProb = -1;
+  uint8_t camTries = 0;
+  String photoB64;            // JPEG en base64, tel que reçu (~15-30 Ko)
+  uint32_t photoId = 0;       // +1 à chaque nouvelle photo
+  uint32_t photoMs = 0;
+
   float histT[HIST];
   float histP[HIST];
   float histG[HIST];
@@ -518,6 +526,11 @@ void handleTelemetry() {
   n->batt  = doc["battery_v"]  | 0.0f;
   n->rssi  = doc["rssi"]      | 0;
 
+  // Avis de la caméra (absent tant que la caméra n'a pas été consultée)
+  strlcpy(n->camera, doc["camera"] | "", sizeof(n->camera));
+  n->camProb  = doc["cam_prob"]  | -1.0f;
+  n->camTries = doc["cam_tries"] | 0;
+
   n->state = now;
   n->lastSeenMs = millis();
 
@@ -621,6 +634,16 @@ void handleStatus() {
     o["lost"] = n.lost;
     o["rejected"] = n.rejected;
 
+    // Caméra : avis + photo (le pont la récupère avec GET /api/photo?node=ID)
+    o["camera"] = n.camera;
+    if (n.camProb >= 0) o["cam_prob"] = serialized(String(n.camProb, 2));
+    o["cam_tries"] = n.camTries;
+    o["photo_id"] = n.photoId;
+    if (n.photoId) {
+      o["photo_age_s"] = (nowMs - n.photoMs) / 1000;
+      o["photo_bytes"] = n.photoB64.length() * 3 / 4;
+    }
+
     // Historique
     JsonArray ht = o["hist_t"].to<JsonArray>();
     JsonArray hp = o["hist_p"].to<JsonArray>();
@@ -662,6 +685,82 @@ void handleStatus() {
 // ======================================================
 // ROUTES HTTP
 // ======================================================
+
+// ======================================================
+// HTTP : PHOTO DU NŒUD FORÊT
+// ======================================================
+
+// POST /api/image — envoyé par le nœud forêt après un FIRE confirmé (ou forcé) par la caméra.
+// Corps : {"node_id":1,"boot":...,"jpeg_b64":"..."} signé comme la télémétrie (en-tête X-Sig).
+void handleImage() {
+
+  String body = server.arg("plain");
+  String sig = server.header("X-Sig");
+
+  if (body.length() == 0 ||
+      body.length() > 60000 ||
+      !signatureOk(body, sig)) {
+
+    rejectedTotal++;
+    logEvent(1, "Photo rejetee : signature invalide");
+    sendJson(401, "{\"ok\":false,\"error\":\"signature\"}");
+    return;
+  }
+
+  JsonDocument doc;
+
+  if (deserializeJson(doc, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"json\"}");
+    return;
+  }
+
+  uint16_t id = doc["node_id"] | 0;
+  uint32_t boot = doc["boot"] | 0;
+  Node* n = findNode(id, false);
+
+  // La photo doit venir du démarrage en cours du nœud (pas d'une ancienne photo rejouée)
+  if (!n || n->boot != boot) {
+    sendJson(409, "{\"ok\":false,\"error\":\"noeud inconnu ou redemarre\"}");
+    return;
+  }
+
+  n->photoB64 = doc["jpeg_b64"].as<String>();
+  n->photoId++;
+  n->photoMs = millis();
+
+  logEvent(
+    n->state == S_FIRE ? 2 : 1,
+    "Photo du noeud %u (%u octets), camera : %s",
+    id,
+    (unsigned)(n->photoB64.length() * 3 / 4),
+    n->camera[0] ? n->camera : "?"
+  );
+
+  sendJson(200, "{\"ok\":true}");
+}
+
+// GET /api/photo?node=ID — la dernière photo du nœud, pour le pont vers le tableau de bord.
+void handlePhoto() {
+
+  Node* n = findNode(server.arg("node").toInt(), false);
+
+  if (!n || n->photoId == 0) {
+    sendJson(404, "{\"ok\":false,\"error\":\"pas de photo\"}");
+    return;
+  }
+
+  String out;
+  out.reserve(n->photoB64.length() + 64);
+  out += "{\"node_id\":";
+  out += n->id;
+  out += ",\"photo_id\":";
+  out += n->photoId;
+  out += ",\"jpeg_b64\":\"";
+  out += n->photoB64;
+  out += "\"}";
+
+  sendJson(200, out);
+}
 
 void handleAck() {
   acknowledge("interface web");
@@ -978,6 +1077,9 @@ void setup() {
     HTTP_POST,
     handleClose
   );
+
+  server.on("/api/image", HTTP_POST, handleImage);   // photo du nœud forêt
+  server.on("/api/photo", HTTP_GET, handlePhoto);    // photo pour le pont / tableau de bord
 
   server.onNotFound([]() {
     server.send(

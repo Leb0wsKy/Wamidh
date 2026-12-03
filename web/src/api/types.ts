@@ -30,6 +30,19 @@ export interface SensorNode extends LonLat {
   last_alert_at?: string | null
   last_fire_at?: string | null
   access_point?: (LonLat & { road_type: string }) | null
+  /** last on-node camera verdict (prototype node); null until the camera was consulted */
+  camera?: NodeCamera | null
+}
+
+/** The node's camera checks a suspected fire with a small vision model (Fire_CV). */
+export interface NodeCamera {
+  /** "no_fire": three photos without fire while the sensors kept detecting one */
+  verdict: 'fire' | 'no_fire' | 'unavailable'
+  ts: string
+  cam_prob?: number | null
+  cam_tries?: number | null
+  /** a photo is served at /api/v1/nodes/{id}/photo */
+  has_photo: boolean
 }
 
 export interface Gateway extends LonLat {

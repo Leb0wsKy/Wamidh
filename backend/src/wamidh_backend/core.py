@@ -67,6 +67,9 @@ class NodeView:
     readings: dict[str, Any] = field(default_factory=dict)
     last_alert_at: datetime | None = None
     last_fire_at: datetime | None = None
+    # Last on-node camera verdict (firmware/wamidh_foret, Fire_CV): verdict, cam_prob,
+    # cam_tries, ts, has_photo. None until the node's camera has been consulted.
+    camera: dict[str, Any] | None = None
 
     def to_json(self) -> dict[str, Any]:
         i = self.info
@@ -83,6 +86,7 @@ class NodeView:
             "access_point": i.access,
             "last_alert_at": iso(self.last_alert_at),
             "last_fire_at": iso(self.last_fire_at),
+            "camera": self.camera,
         }
 
 
@@ -344,6 +348,33 @@ class Core:
         inc.status = status
         inc.events.append(IncidentEvent(now, "status", {"status": status}))
         return inc
+
+    def camera_report(
+        self, node_id: int, report: dict[str, Any], now: datetime
+    ) -> tuple[list[LiveEvent], int | None]:
+        """Store a node's camera verdict; log it in the open incident that node belongs to.
+
+        Returns the live events and the id of the incident whose audit log changed (or None).
+        """
+        node = self._nodes[node_id]
+        node.camera = report
+        out: list[LiveEvent] = [{"kind": "node", "node": node.to_json()}]
+        for inc in sorted(self._incidents.values(), key=lambda i: i.id, reverse=True):
+            if inc.status not in CLOSED and node_id in inc.node_ids:
+                # The same verdict comes again when its photo follows: log it once.
+                if any(
+                    e.type == "camera"
+                    and e.payload.get("node_id") == node_id
+                    and e.payload.get("verdict") == report.get("verdict")
+                    for e in inc.events
+                ):
+                    return out, None
+                payload = {"node_id": node_id, "verdict": report.get("verdict")}
+                if report.get("cam_prob") is not None:
+                    payload["cam_prob"] = report["cam_prob"]
+                inc.events.append(IncidentEvent(now, "camera", payload))
+                return out, inc.id
+        return out, None
 
     def record(self, incident_id: int, kind: str, payload: dict[str, Any], now: datetime) -> None:
         """Append an event to the incident's audit log (actions taken outside the core)."""

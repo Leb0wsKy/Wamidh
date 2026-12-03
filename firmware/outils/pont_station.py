@@ -9,7 +9,10 @@ Ce que fait le pont, chaque seconde :
      Wamidh (contracts/telemetry.schema.json), le SIGNE avec la clé du nœud du registre
      (config/dev/registry.json) et le publie sur le broker local du backend, exactement comme
      une passerelle de terrain (contracts/mqtt_topics.md) ;
-  3. synchronise la prise en compte dans les deux sens :
+  3. transmet l'avis de la caméra du nœud (camera = fire / no_fire / unavailable) et sa dernière
+     photo au backend (POST /api/v1/nodes/{id}/camera), signés avec la même clé : le tableau de
+     bord affiche la photo dans la fiche du capteur ;
+  4. synchronise la prise en compte dans les deux sens :
        - « Prendre en compte » sur le tableau de bord  -> le buzzer de la station s'arrête ;
        - bouton de la station / interface ESP32        -> l'incident est acquitté sur le tableau de bord ;
        - incident clôturé sur le tableau de bord        -> l'incident de la station est clôturé.
@@ -48,6 +51,14 @@ def http(method: str, url: str, timeout: float = 8) -> Any:
     return json.loads(body) if body else None
 
 
+def post_json(url: str, body: dict[str, Any], timeout: float = 15) -> Any:
+    req = urllib.request.Request(url, method="POST", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with NO_PROXY.open(req, timeout=timeout) as r:
+        data = r.read()
+    return json.loads(data) if data else None
+
+
 def iso_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -61,6 +72,10 @@ class Pont:
         self.seq: dict[int, int] = {}
         self.prev_status: dict[int, str] = {}
         self.station_ok = self.backend_ok = None
+        self.cam_seen: dict[int, tuple[Any, ...]] = {}     # avis caméra vu sur la station
+        self.cam_since: dict[int, float] = {}
+        self.cam_sent: dict[int, tuple[Any, ...]] = {}     # dernier avis transmis au backend
+        self.photo_sent: dict[int, tuple[Any, ...]] = {}   # dernière photo transmise
 
     # ------------------------------------------------------------ télémétrie
     def forward(self, n: dict[str, Any]) -> None:
@@ -96,6 +111,43 @@ class Pont:
         print(f"[pont] noeud {phys} -> capteur Wamidh {wid} : {msg['state']:6} "
               f"T={msg['temp_c']} RH={msg['rh_pct']} gaz={msg['gas_ratio']} "
               f"flamme={int(msg['flame'])} p={msg['fire_prob']}")
+
+    # ------------------------------------------------------------ caméra
+    CAMERA_DELAY_S = 2.0    # laisse le backend traiter le FIRE (MQTT) avant l'avis de la caméra
+
+    def camera(self, n: dict[str, Any]) -> None:
+        """Avis de la caméra + dernière photo -> backend, une fois par changement."""
+        phys = int(n["id"])
+        wid = self.mapping.get(phys)
+        verdict = n.get("camera") or ""
+        if wid is None or verdict not in {"fire", "no_fire", "unavailable"}:
+            return
+        photo = (n.get("photo_id", 0), n.get("photo_bytes"))
+        key = (verdict, n.get("cam_tries"), n.get("cam_prob"), photo)
+        if self.cam_sent.get(phys) == key:
+            return
+        if self.cam_seen.get(phys) != key:            # nouveau : on attend un peu
+            self.cam_seen[phys] = key
+            self.cam_since[phys] = time.time()
+        if time.time() - self.cam_since[phys] < self.CAMERA_DELAY_S:
+            return
+
+        report: dict[str, Any] = {"node_id": wid, "ts": iso_now(), "verdict": verdict}
+        if n.get("cam_prob") is not None:
+            report["cam_prob"] = max(0.0, min(1.0, float(n["cam_prob"])))
+        if n.get("cam_tries") is not None:
+            report["cam_tries"] = int(n["cam_tries"])
+        if photo[0] and self.photo_sent.get(phys) != photo:
+            got = http("GET", f"{self.station}/api/photo?node={phys}", timeout=15)
+            report["jpeg_b64"] = got["jpeg_b64"]
+        report["sig"] = sign(report, self.keys[wid])
+        post_json(f"{self.backend}/api/v1/nodes/{wid}/camera", report)
+        self.cam_sent[phys] = key
+        if "jpeg_b64" in report:
+            self.photo_sent[phys] = photo
+        print(f"[pont] camera du noeud {phys} -> capteur Wamidh {wid} : {verdict}"
+              + (f" p={report['cam_prob']:.2f}" if "cam_prob" in report else "")
+              + (" + photo" if "jpeg_b64" in report else ""))
 
     # ------------------------------------------------------------ prise en compte / clôture
     def sync_incidents(self, st: dict[str, Any]) -> None:
@@ -175,6 +227,8 @@ class Pont:
         for n in st["nodes"]:
             self.forward(n)
         try:
+            for n in st["nodes"]:
+                self.camera(n)
             self.sync_incidents(st)
             if self.backend_ok is not True:
                 print(f"[pont] backend joignable ({self.backend})")

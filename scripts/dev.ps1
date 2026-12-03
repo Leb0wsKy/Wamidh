@@ -44,8 +44,14 @@ Write-Host "2/4 backend on http://127.0.0.1:8000 ..."
 Start-Window "Wamidh backend" "& '$py' -m wamidh_backend" $repo
 Start-Sleep -Seconds 3
 
-Write-Host "3/4 five virtual nodes ..."
+Write-Host "3/4 virtual sensors (sensor 1 is the real node) ..."
 Start-Window "Wamidh sensors" "`$env:WAMIDH_SIM_SKIP='1'; & '$py' -m wamidh_sim.run" $repo
+
+Write-Host "    bridge to the station ESP32 (real sensor -> Wamidh sensor 1) ..."
+# The PC must reach the station: on its WiFi "WAMIDH-STATION" (default address below) or on the
+# same phone hotspot (set WAMIDH_STATION_URL to the address the station prints on its serial monitor).
+$station = if ($env:WAMIDH_STATION_URL) { $env:WAMIDH_STATION_URL } else { "http://192.168.4.1" }
+Start-Window "Wamidh bridge" "& '$py' firmware\outils\pont_station.py --station $station --map 1=1" $repo
 
 Write-Host "4/4 web app on http://127.0.0.1:5173 ..."
 Start-Window "Wamidh web" "npx vite --host 127.0.0.1 --port 5173" (Join-Path $repo "web")

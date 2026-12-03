@@ -86,7 +86,10 @@
     "fire_spread": "Le feu s'étend : le capteur {{node}} le détecte",
     "node_lost": "Capteur {{node}} muet dans le feu (probablement brûlé)",
     "crew_assigned": "Prise par {{crew}}",
-    "public_alert": "Alerte publique diffusée ({{people}} habitants)"
+    "public_alert": "Alerte publique diffusée ({{people}} habitants)",
+    "camera_fire": "La caméra du capteur {{node}} confirme le feu",
+    "camera_no_fire": "La caméra du capteur {{node}} ne voit pas de feu (les capteurs le détectent toujours)",
+    "camera_unavailable": "Caméra du capteur {{node}} indisponible"
   },
   "roadType": {
     "track": "piste forestière",
@@ -213,7 +216,14 @@
     "ago": "il y a {{t}}",
     "health": "État technique",
     "temp": "Température",
-    "smoke": "fumée"
+    "smoke": "fumée",
+    "camera": "Caméra",
+    "cameraFire": "La caméra voit un feu",
+    "cameraNoFire": "La caméra ne voit pas de feu",
+    "cameraUnavailable": "Caméra indisponible",
+    "cameraProb": "feu {{p}} %",
+    "cameraTries": "{{n}} photo(s)",
+    "photoAlt": "Photo du capteur {{node}}"
   },
   "units": {
     "s": "s",

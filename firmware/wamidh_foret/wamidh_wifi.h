@@ -12,6 +12,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "mbedtls/md.h"
+#include "mbedtls/base64.h"
+#include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "secrets.h"
 
@@ -37,6 +39,12 @@ struct WamidhReading {
   bool  flame;
   float fire_prob;     // 0..1
   float battery_v;
+  // Avis de la caméra (fire_camera.h), seulement quand elle a été consultée :
+  //   nullptr = pas consultée ; "fire" = feu vu ; "no_fire" = pas de feu vu après 3 essais
+  //   alors que les capteurs insistent ; "unavailable" = caméra ou modèle en panne
+  const char* camera;
+  float cam_prob;      // dernière probabilité de feu donnée par la caméra (-1 = aucune)
+  uint8_t cam_tries;   // nombre de photos analysées
 };
 
 static uint16_t wamidhSeq = 0;
@@ -94,6 +102,11 @@ inline bool wamidhSend(const WamidhReading& r) {
   doc["fire_prob"] = serialized(String(r.fire_prob, 2));
   doc["battery_v"] = serialized(String(r.battery_v, 2));
   doc["rssi"]      = WiFi.RSSI();
+  if (r.camera) {
+    doc["camera"]    = r.camera;
+    doc["cam_tries"] = r.cam_tries;
+    if (r.cam_prob >= 0) doc["cam_prob"] = serialized(String(r.cam_prob, 2));
+  }
   String body;
   serializeJson(doc, body);
 
@@ -110,6 +123,55 @@ inline bool wamidhSend(const WamidhReading& r) {
   }
   http.end();
   Serial.printf("[wamidh] %s seq=%u -> HTTP %d\n", r.state, (unsigned)(wamidhSeq - 1), code);
+  return code == 200;
+}
+
+// Envoie une photo JPEG à la station (POST /api/image). Le serveur web de l'ESP32 station lit
+// le corps comme du texte : la photo part donc en base64 dans un petit JSON
+//   {"node_id":1,"boot":123,"jpeg_b64":"..."}
+// signé exactement comme la télémétrie (HMAC du corps, en-tête X-Sig). Renvoie true si HTTP 200.
+static const char* WAMIDH_IMAGE_URL = "http://192.168.4.1/api/image";
+
+inline bool wamidhSendImage(const uint8_t* jpeg, size_t len) {
+  if (!jpeg || !len || WiFi.status() != WL_CONNECTED) return false;
+  char head[64];
+  int headLen = snprintf(head, sizeof(head), "{\"node_id\":%d,\"boot\":%lu,\"jpeg_b64\":\"",
+                         WAMIDH_NODE_ID, (unsigned long)wamidhBoot);
+  size_t b64Len = 4 * ((len + 2) / 3);
+  size_t total = headLen + b64Len + 2;                     // + "}
+  uint8_t* body = (uint8_t*)heap_caps_malloc(total + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!body) body = (uint8_t*)malloc(total + 1);
+  if (!body) { Serial.println("[wamidh] photo : memoire insuffisante"); return false; }
+  memcpy(body, head, headLen);
+  size_t olen = 0;
+  mbedtls_base64_encode(body + headLen, b64Len + 1, &olen, jpeg, len);
+  body[headLen + olen] = '"';
+  body[headLen + olen + 1] = '}';
+  total = headLen + olen + 2;
+  body[total] = 0;
+
+  uint8_t mac[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char*)WAMIDH_KEY, strlen(WAMIDH_KEY));
+  mbedtls_md_hmac_update(&ctx, body, total);
+  mbedtls_md_hmac_finish(&ctx, mac);
+  mbedtls_md_free(&ctx);
+  char sig[33];
+  for (int i = 0; i < 16; i++) sprintf(sig + 2 * i, "%02x", mac[i]);
+  sig[32] = 0;
+
+  HTTPClient http;
+  http.begin(WAMIDH_IMAGE_URL);
+  http.setTimeout(8000);                       // ~20-30 Ko de base64 à petite puissance WiFi
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Sig", sig);
+  int code = http.POST(body, total);
+  http.end();
+  free(body);
+  Serial.printf("[wamidh] photo %u octets (%u en base64) -> HTTP %d\n", (unsigned)len,
+                (unsigned)olen, code);
   return code == 200;
 }
 
