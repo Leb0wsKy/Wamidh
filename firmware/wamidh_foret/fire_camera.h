@@ -32,6 +32,7 @@
 static const size_t   FIRE_CAM_ARENA_BYTES = 512 * 1024;  // mémoire de travail du modèle (PSRAM)
 static const int      FIRE_CAM_WARMUP_FRAMES = 3;         // l'exposition auto se règle sur ces images
 static const int      FIRE_CAM_JPEG_QUALITY = 12;         // 0 (meilleure) .. 63
+static const int      FIRE_CAM_SOFT_JPEG_QUALITY = 80;    // JPEG logiciel (capteur sans JPEG) : 1 .. 100 (meilleure)
 // ========================================================
 
 // Brochage de l'ESP32-CAM AI Thinker
@@ -56,6 +57,7 @@ static const int FIRE_CAM_W = 320, FIRE_CAM_H = 240;      // QVGA
 
 static bool     fireCamReady = false;     // modèle chargé
 static bool     fireCamOn = false;        // capteur d'image allumé
+static bool     fireCamNoJpeg = false;    // capteur sans JPEG matériel (photo en RGB565)
 static uint8_t* fireCamRgb = nullptr;     // image décodée 320x240x3 (PSRAM)
 static uint8_t* fireCamArena = nullptr;
 static uint8_t* fireCamJpeg = nullptr;    // copie de la dernière photo (PSRAM)
@@ -83,10 +85,30 @@ inline bool fireCamPowerOn() {
   c.fb_count = 2;
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;         // toujours l'image la plus récente
-  esp_err_t err = esp_camera_init(&c);
+  esp_err_t err = ESP_FAIL;
+  if (!fireCamNoJpeg) err = esp_camera_init(&c);
+  // Certaines ESP32-CAM sont livrées avec un capteur sans JPEG matériel (GC2145, GC0308,
+  // OV7670...) : esp_camera_init répond alors 0x106 (ESP_ERR_NOT_SUPPORTED). On prend la
+  // photo en RGB565 et le JPEG à envoyer est fabriqué par logiciel (frame2jpg).
+  if (fireCamNoJpeg || err == ESP_ERR_NOT_SUPPORTED) {
+    if (!fireCamNoJpeg) Serial.println("[camera] capteur sans JPEG : passage en RGB565");
+    fireCamNoJpeg = true;
+    c.pixel_format = PIXFORMAT_RGB565;
+    c.fb_count = 1;
+    err = esp_camera_init(&c);
+  }
   if (err != ESP_OK) {
     Serial.printf("[camera] echec d'initialisation (0x%x) : nappe de la camera ?\n", err);
     return false;
+  }
+  static bool nomAffiche = false;
+  sensor_t* sens = esp_camera_sensor_get();
+  if (sens && !nomAffiche) {
+    camera_sensor_info_t* info = esp_camera_sensor_get_info(&sens->id);
+    Serial.printf("[camera] capteur detecte : %s (PID 0x%x), format %s\n",
+                  info ? info->name : "inconnu", sens->id.PID,
+                  fireCamNoJpeg ? "RGB565 + JPEG logiciel" : "JPEG");
+    nomAffiche = true;
   }
   fireCamOn = true;
   return true;
@@ -191,9 +213,20 @@ inline float fireCamInfer() {
   if (!fb) { Serial.println("[camera] pas d'image"); return -1; }
   bool ok = fb->width == FIRE_CAM_W && fb->height == FIRE_CAM_H &&
             fmt2rgb888(fb->buf, fb->len, fb->format, fireCamRgb);
-  fireCamKeepJpeg(fb->buf, fb->len);
+  if (fb->format == PIXFORMAT_JPEG) {
+    fireCamKeepJpeg(fb->buf, fb->len);
+  } else {                                                      // RGB565 -> JPEG par logiciel
+    uint8_t* jpg = nullptr;
+    size_t jpgLen = 0;
+    if (frame2jpg(fb, FIRE_CAM_SOFT_JPEG_QUALITY, &jpg, &jpgLen) && jpg) {
+      fireCamKeepJpeg(jpg, jpgLen);
+    } else {
+      Serial.println("[camera] conversion JPEG impossible (photo non envoyee)");
+    }
+    if (jpg) free(jpg);
+  }
   esp_camera_fb_return(fb);
-  if (!ok) { Serial.println("[camera] decodage JPEG impossible"); return -1; }
+  if (!ok) { Serial.println("[camera] conversion de l'image impossible"); return -1; }
 
   uint32_t freq = getCpuFrequencyMhz();
   setCpuFrequencyMhz(240);                                      // l'inférence est 3x plus rapide

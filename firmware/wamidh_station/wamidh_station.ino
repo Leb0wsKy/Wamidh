@@ -35,20 +35,23 @@
 // WiFi créé par la station ESP32
 // Réseau créé par la station pour le nœud forêt (NE PAS changer : le nœud forêt le cherche)
 const char* AP_SSID = "WAMIDH-STATION";
-const char* AP_PASS = SECRET_AP_PASS;
+const char* AP_PASS = "VsQVa3ESNYc-";
 
 // Réseau que la station REJOINT pour parler au PC (partage de connexion de l'iPhone)
-const char* HOME_SSID = SECRET_HOME_SSID;
-const char* HOME_PASS = SECRET_HOME_PASS;
+const char* HOME_SSID = "TT_8A70";
+const char* HOME_PASS = "ra29659492ra";
 
 // Clé partagée avec le nœud forêt
-const char* NODE_KEY = SECRET_NODE_KEY;
+const char* NODE_KEY = "1ec04b74c6f3e6d0529ac68545014d5a";
 
 // Broches
-const int PIN_LED    = 26;
-const int PIN_BUZZER = 25;
-const int PIN_BTN    = 0;          // Bouton BOOT
+const int PIN_LED_OK  = 27;        // LED 1 (verte) : allumée tant qu'il n'y a pas de feu
+const int PIN_LED     = 26;        // LED 2 (rouge) : allumée tant qu'il y a un feu
+const int PIN_BUZZER  = 25;
+const int PIN_BTN     = 0;         // bouton BOOT de la carte
+const int PIN_BTN_EXT = 33;        // bouton poussoir externe (une patte -> GPIO 33, l'autre -> GND)
 
+bool sireneManuelle = false;       // buzzer déclenché à la main avec le bouton
 #define BUZZER_PASSIF 0
 // 0 = buzzer actif
 // 1 = buzzer passif
@@ -872,129 +875,122 @@ void updateOutputs() {
   bool anyDown = false;
 
   for (auto& n : nodes) {
-
-    if (!n.used) {
-      continue;
-    }
-
-    if (n.state == S_ALERT) {
-      anyAlert = true;
-    }
-
-    if (n.state == S_OFFLINE ||
-        n.state == S_LOST) {
-      anyDown = true;
-    }
+    if (!n.used) continue;
+    if (n.state == S_ALERT) anyAlert = true;
+    if (n.state == S_OFFLINE || n.state == S_LOST) anyDown = true;
   }
 
-  bool led = false;
-  bool buz = false;
+  bool feu = inc.active;                        // un incident feu est ouvert
+  bool feuNonAcquitte = inc.active && !inc.acked;
 
+  // LED 2 (rouge) : allumée tant qu'il y a un feu
+    // LED 2 (rouge) : allumée tant qu'il y a un feu
+  bool ledFeu = feu;
+  // Sirène manuelle (bouton) : la LED rouge clignote au même rythme que le buzzer
+  if (!feu && sireneManuelle) ledFeu = (t / 300) % 2;
+  
+
+  // LED 1 (verte) : allumée tant qu'il n'y a pas de feu
+  //   clignote lentement si un nœud est en ALERT, s'éteint brièvement si un nœud est muet
+  bool ledOk = !feu;
+  if (!feu && anyAlert)     ledOk = (t / 500) % 2;
+  else if (!feu && anyDown) ledOk = (t % 2000) > 150;
+    // Sirène manuelle : la LED verte fait l'inverse de la rouge (elles alternent)
+  if (!feu && sireneManuelle) ledOk = !ledFeu;
+
+  // Buzzer : feu pas encore pris en compte, ou sirène déclenchée à la main
+  bool buz = false;
   int freq = 2000;
 
-  // Incident FIRE non acquitté
-  if (inc.active && !inc.acked) {
-
-    led = (t / 100) % 2;
+  if (feuNonAcquitte) {
     buz = (t / 500) % 2;
-
     freq = ((t / 250) % 2) ? 1400 : 2200;
-  }
-
-  // Incident acquitté
-  else if (inc.active && inc.acked) {
-
-    led = true;
-  }
-
-  // Alerte
-  else if (anyAlert) {
-
-    led = (t / 500) % 2;
-  }
-
-  // Nœud hors ligne
-  else if (anyDown) {
-
-    led = (t % 2000) < 150;
-  }
-
-  // Fonctionnement normal
-  else {
-
-    led = (t % 3000) < 40;
+  } else if (sireneManuelle) {
+    buz = (t / 300) % 2;                        // rythme différent : on reconnaît la sirène manuelle
+    freq = 1800;
   }
 
   // Bips ponctuels
   static uint32_t beepStart = 0;
 
   if (!buz && beepRequests > 0) {
-
-    if (beepStart == 0) {
-      beepStart = t;
-    }
-
+    if (beepStart == 0) beepStart = t;
     uint32_t e = t - beepStart;
-
     if (e < 120) {
       buz = true;
-    }
-
-    else if (e >= 250) {
-
+    } else if (e >= 250) {
       beepRequests--;
       beepStart = 0;
     }
   }
 
-  digitalWrite(
-    PIN_LED,
-    led ? HIGH : LOW
-  );
-
+  digitalWrite(PIN_LED_OK, ledOk ? HIGH : LOW);
+  digitalWrite(PIN_LED, ledFeu ? HIGH : LOW);
   buzzer(buz, freq);
 }
 
 // ======================================================
-// BOUTON BOOT
+// BOUTONS (BOOT + bouton poussoir externe, même rôle)
+//   clic pendant que le buzzer sonne  -> le buzzer s'arrête
+//                                        (feu : incident pris en compte, aussi sur le tableau de bord)
+//   clic quand rien ne sonne          -> le buzzer sonne (sirène manuelle)
+//   appui long 3 s                    -> clôture l'incident
 // ======================================================
+
+struct Bouton {
+  int pin;
+  bool last;
+  uint32_t downAt;
+  bool longDone;
+};
+
+Bouton boutons[] = {
+  {PIN_BTN,     true, 0, false},
+  {PIN_BTN_EXT, true, 0, false},
+};
+
+void clicBouton() {
+
+  if (inc.active && !inc.acked) {
+    acknowledge("bouton station");              // coupe le buzzer du feu
+    sireneManuelle = false;
+  } else if (sireneManuelle) {
+    sireneManuelle = false;
+    logEvent(0, "Sirene manuelle arretee (bouton)");
+  } else {
+    sireneManuelle = true;
+    logEvent(1, "Sirene declenchee a la main (bouton)");
+  }
+}
 
 void readButton() {
 
-  static bool last = HIGH;
-  static uint32_t downAt = 0;
-  static bool longDone = false;
-
-  bool b = digitalRead(PIN_BTN);
   uint32_t t = millis();
 
-  // Appui
-  if (b == LOW && last == HIGH) {
+  for (auto& b : boutons) {
 
-    downAt = t;
-    longDone = false;
+    bool v = digitalRead(b.pin);
+
+    // Appui
+    if (v == LOW && b.last == HIGH) {
+      b.downAt = t;
+      b.longDone = false;
+    }
+
+    // Appui long : clôture incident
+    if (v == LOW && !b.longDone && t - b.downAt > 3000) {
+      closeIncident("cloture (bouton)");
+      sireneManuelle = false;
+      b.longDone = true;
+    }
+
+    // Relâchement après un appui court (> 40 ms : anti-rebond)
+    if (v == HIGH && b.last == LOW && !b.longDone && t - b.downAt > 40) {
+      clicBouton();
+    }
+
+    b.last = v;
   }
-
-  // Appui long : clôture incident
-  if (b == LOW &&
-      !longDone &&
-      t - downAt > 3000) {
-
-    closeIncident("cloture (bouton)");
-
-    longDone = true;
-  }
-
-  // Relâchement : acquittement
-  if (b == HIGH &&
-      last == LOW &&
-      !longDone &&
-      t - downAt > 40) {
-
-    acknowledge("bouton station");
-  }
-
-  last = b;
 }
 
 // ======================================================
@@ -1005,9 +1001,11 @@ void setup() {
 
   Serial.begin(115200);
 
+  pinMode(PIN_LED_OK, OUTPUT);
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_BTN, INPUT_PULLUP);
+  pinMode(PIN_BTN_EXT, INPUT_PULLUP);       // pas de résistance à câbler : pull-up interne
 
   buzzer(false, 0);
 
@@ -1099,7 +1097,7 @@ void setup() {
   // ----------------------------------------------------
 
   digitalWrite(PIN_LED, HIGH);
-
+  digitalWrite(PIN_LED, HIGH);
   buzzer(true, 2000);
 
   delay(150);
@@ -1108,6 +1106,7 @@ void setup() {
 
   delay(300);
 
+  digitalWrite(PIN_LED_OK, LOW);
   digitalWrite(PIN_LED, LOW);
 }
 

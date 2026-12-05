@@ -1,0 +1,157 @@
+[1mdiff --git a/firmware/wamidh_foret/fire_camera.h b/firmware/wamidh_foret/fire_camera.h[m
+[1mindex 0673d38..a3db92d 100644[m
+[1m--- a/firmware/wamidh_foret/fire_camera.h[m
+[1m+++ b/firmware/wamidh_foret/fire_camera.h[m
+[36m@@ -32,6 +32,7 @@[m
+ static const size_t   FIRE_CAM_ARENA_BYTES = 512 * 1024;  // mémoire de travail du modèle (PSRAM)[m
+ static const int      FIRE_CAM_WARMUP_FRAMES = 3;         // l'exposition auto se règle sur ces images[m
+ static const int      FIRE_CAM_JPEG_QUALITY = 12;         // 0 (meilleure) .. 63[m
+[32m+[m[32mstatic const int      FIRE_CAM_SOFT_JPEG_QUALITY = 80;    // JPEG logiciel (capteur sans JPEG) : 1 .. 100 (meilleure)[m
+ // ========================================================[m
+ [m
+ // Brochage de l'ESP32-CAM AI Thinker[m
+[36m@@ -56,6 +57,7 @@[m [mstatic const int FIRE_CAM_W = 320, FIRE_CAM_H = 240;      // QVGA[m
+ [m
+ static bool     fireCamReady = false;     // modèle chargé[m
+ static bool     fireCamOn = false;        // capteur d'image allumé[m
+[32m+[m[32mstatic bool     fireCamNoJpeg = false;    // capteur sans JPEG matériel (photo en RGB565)[m
+ static uint8_t* fireCamRgb = nullptr;     // image décodée 320x240x3 (PSRAM)[m
+ static uint8_t* fireCamArena = nullptr;[m
+ static uint8_t* fireCamJpeg = nullptr;    // copie de la dernière photo (PSRAM)[m
+[36m@@ -83,11 +85,31 @@[m [minline bool fireCamPowerOn() {[m
+   c.fb_count = 2;[m
+   c.fb_location = CAMERA_FB_IN_PSRAM;[m
+   c.grab_mode = CAMERA_GRAB_LATEST;         // toujours l'image la plus récente[m
+[31m-  esp_err_t err = esp_camera_init(&c);[m
+[32m+[m[32m  esp_err_t err = ESP_FAIL;[m
+[32m+[m[32m  if (!fireCamNoJpeg) err = esp_camera_init(&c);[m
+[32m+[m[32m  // Certaines ESP32-CAM sont livrées avec un capteur sans JPEG matériel (GC2145, GC0308,[m
+[32m+[m[32m  // OV7670...) : esp_camera_init répond alors 0x106 (ESP_ERR_NOT_SUPPORTED). On prend la[m
+[32m+[m[32m  // photo en RGB565 et le JPEG à envoyer est fabriqué par logiciel (frame2jpg).[m
+[32m+[m[32m  if (fireCamNoJpeg || err == ESP_ERR_NOT_SUPPORTED) {[m
+[32m+[m[32m    if (!fireCamNoJpeg) Serial.println("[camera] capteur sans JPEG : passage en RGB565");[m
+[32m+[m[32m    fireCamNoJpeg = true;[m
+[32m+[m[32m    c.pixel_format = PIXFORMAT_RGB565;[m
+[32m+[m[32m    c.fb_count = 1;[m
+[32m+[m[32m    err = esp_camera_init(&c);[m
+[32m+[m[32m  }[m
+   if (err != ESP_OK) {[m
+     Serial.printf("[camera] echec d'initialisation (0x%x) : nappe de la camera ?\n", err);[m
+     return false;[m
+   }[m
+[32m+[m[32m  static bool nomAffiche = false;[m
+[32m+[m[32m  sensor_t* sens = esp_camera_sensor_get();[m
+[32m+[m[32m  if (sens && !nomAffiche) {[m
+[32m+[m[32m    camera_sensor_info_t* info = esp_camera_sensor_get_info(&sens->id);[m
+[32m+[m[32m    Serial.printf("[camera] capteur detecte : %s (PID 0x%x), format %s\n",[m
+[32m+[m[32m                  info ? info->name : "inconnu", sens->id.PID,[m
+[32m+[m[32m                  fireCamNoJpeg ? "RGB565 + JPEG logiciel" : "JPEG");[m
+[32m+[m[32m    nomAffiche = true;[m
+[32m+[m[32m  }[m
+   fireCamOn = true;[m
+   return true;[m
+ }[m
+[36m@@ -191,9 +213,20 @@[m [minline float fireCamInfer() {[m
+   if (!fb) { Serial.println("[camera] pas d'image"); return -1; }[m
+   bool ok = fb->width == FIRE_CAM_W && fb->height == FIRE_CAM_H &&[m
+             fmt2rgb888(fb->buf, fb->len, fb->format, fireCamRgb);[m
+[31m-  fireCamKeepJpeg(fb->buf, fb->len);[m
+[32m+[m[32m  if (fb->format == PIXFORMAT_JPEG) {[m
+[32m+[m[32m    fireCamKeepJpeg(fb->buf, fb->len);[m
+[32m+[m[32m  } else {                                                      // RGB565 -> JPEG par logiciel[m
+[32m+[m[32m    uint8_t* jpg = nullptr;[m
+[32m+[m[32m    size_t jpgLen = 0;[m
+[32m+[m[32m    if (frame2jpg(fb, FIRE_CAM_SOFT_JPEG_QUALITY, &jpg, &jpgLen) && jpg) {[m
+[32m+[m[32m      fireCamKeepJpeg(jpg, jpgLen);[m
+[32m+[m[32m    } else {[m
+[32m+[m[32m      Serial.println("[camera] conversion JPEG impossible (photo non envoyee)");[m
+[32m+[m[32m    }[m
+[32m+[m[32m    if (jpg) free(jpg);[m
+[32m+[m[32m  }[m
+   esp_camera_fb_return(fb);[m
+[31m-  if (!ok) { Serial.println("[camera] decodage JPEG impossible"); return -1; }[m
+[32m+[m[32m  if (!ok) { Serial.println("[camera] conversion de l'image impossible"); return -1; }[m
+ [m
+   uint32_t freq = getCpuFrequencyMhz();[m
+   setCpuFrequencyMhz(240);                                      // l'inférence est 3x plus rapide[m
+[36m@@ -229,4 +262,4 @@[m [minline void fireCamColourTest() {[m
+ #else[m
+   Serial.printf("[camera] moyenne R=%d G=%d B=%d\n", (int)(s[0] / n), (int)(s[1] / n), (int)(s[2] / n));[m
+ #endif[m
+[31m-}[m
+[32m+[m[32m}[m
+\ No newline at end of file[m
+[1mdiff --git a/firmware/wamidh_foret/wamidh_foret.ino b/firmware/wamidh_foret/wamidh_foret.ino[m
+[1mindex 3722a32..509abf3 100644[m
+[1m--- a/firmware/wamidh_foret/wamidh_foret.ino[m
+[1m+++ b/firmware/wamidh_foret/wamidh_foret.ino[m
+[36m@@ -289,8 +289,8 @@[m [mvoid setup() {[m
+ #endif[m
+ [m
+ #if !MODE_DEMO[m
+[31m-  pinMode(PIN_FLAME, INPUT);[m
+[31m-  pinMode(PIN_GAS, INPUT);[m
+[32m+[m[32m  pinMode(PIN_FLAME, INPUT_PULLUP);   // débranché = pas de flamme (au lieu d'une broche flottante)[m
+[32m+[m[32m  pinMode(PIN_GAS, INPUT_PULLUP);     // débranché = pas de gaz[m
+   dht.begin();[m
+   lecture.temp_c = 0; lecture.rh_pct = 0; lecture.gas_ratio = 1.0;[m
+   Serial.printf("[capteur] prechauffage du MQ pendant %lu s : le gaz est ignore jusque-la\n",[m
+[1mdiff --git a/firmware/wamidh_station/wamidh_station.ino b/firmware/wamidh_station/wamidh_station.ino[m
+[1mindex a291e69..2ed3fc1 100644[m
+[1m--- a/firmware/wamidh_station/wamidh_station.ino[m
+[1m+++ b/firmware/wamidh_station/wamidh_station.ino[m
+[36m@@ -35,20 +35,23 @@[m
+ // WiFi créé par la station ESP32[m
+ // Réseau créé par la station pour le nœud forêt (NE PAS changer : le nœud forêt le cherche)[m
+ const char* AP_SSID = "WAMIDH-STATION";[m
+[31m-const char* AP_PASS = SECRET_AP_PASS;[m
+[32m+[m[32mconst char* AP_PASS = "VsQVa3ESNYc-";[m
+ [m
+ // Réseau que la station REJOINT pour parler au PC (partage de connexion de l'iPhone)[m
+[31m-const char* HOME_SSID = SECRET_HOME_SSID;[m
+[31m-const char* HOME_PASS = SECRET_HOME_PASS;[m
+[32m+[m[32mconst char* HOME_SSID = "TT_8A70";[m
+[32m+[m[32mconst char* HOME_PASS = "ra29659492ra";[m
+ [m
+ // Clé partagée avec le nœud forêt[m
+[31m-const char* NODE_KEY = SECRET_NODE_KEY;[m
+[32m+[m[32mconst char* NODE_KEY = "1ec04b74c6f3e6d0529ac68545014d5a";[m
+ [m
+ // Broches[m
+[31m-const int PIN_LED    = 26;[m
+[31m-const int PIN_BUZZER = 25;[m
+[31m-const int PIN_BTN    = 0;          // Bouton BOOT[m
+[32m+[m[32mconst int PIN_LED_OK  = 27;        // LED 1 (verte) : allumée tant qu'il n'y a pas de feu[m
+[32m+[m[32mconst int PIN_LED     = 26;        // LED 2 (rouge) : allumée tant qu'il y a un feu[m
+[32m+[m[32mconst int PIN_BUZZER  = 25;[m
+[32m+[m[32mconst int PIN_BTN     = 0;         // bouton BOOT de la carte[m
+[32m+[m[32mconst int PIN_BTN_EXT = 33;        // bouton poussoir externe (une patte -> GPIO 33, l'autre -> GND)[m
+ [m
+[32m+[m[32mbool sireneManuelle = false;       // buzzer déclenché à la main avec le bouton[m
+ #define BUZZER_PASSIF 0[m
+ // 0 = buzzer actif[m
+ // 1 = buzzer passif[m
+[36m@@ -872,129 +875,122 @@[m [mvoid updateOutputs() {[m
+   bool anyDown = false;[m
+ [m
+   for (auto& n : nodes) {[m
+[31m-[m
+[31m-    if (!n.used) {[m
+[31m-      continue;[m
+[31m-    }[m
+[31m-[m
+[31m-    if (n.state == S_ALERT) {[m
+[31m-      anyAlert = true;[m
+[31m-    }[m
+[31m-[m
+[31m-    if (n.state == S_OFFLINE ||[m
+[31m-        n.state == S_LOST) {[m
+[31m-      anyDown = true;[m
+[31m-    }[m
+[32m+[m[32m    if (!n.used) continue;[m
+[32m+[m[32m    if (n.state == S_ALERT) anyAlert = true;[m
+[32m+[m[32m    if (n.state == S_OFFLINE || n.state == S_LOST) anyDown = true;[m
+   }[m
+ [m
+[31m-  bool led = false;[m
+[32m+[m[32m  bool feu = inc.active;                        // un incide

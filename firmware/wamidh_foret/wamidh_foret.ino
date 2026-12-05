@@ -289,8 +289,8 @@ void setup() {
 #endif
 
 #if !MODE_DEMO
-  pinMode(PIN_FLAME, INPUT);
-  pinMode(PIN_GAS, INPUT);
+  pinMode(PIN_FLAME, INPUT_PULLUP);   // débranché = pas de flamme (au lieu d'une broche flottante)
+  pinMode(PIN_GAS, INPUT_PULLUP);     // débranché = pas de gaz
   dht.begin();
   lecture.temp_c = 0; lecture.rh_pct = 0; lecture.gas_ratio = 1.0;
   Serial.printf("[capteur] prechauffage du MQ pendant %lu s : le gaz est ignore jusque-la\n",
