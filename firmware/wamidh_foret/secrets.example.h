@@ -1,4 +1,6 @@
 #pragma once
-// Copier ce fichier en secrets.h et mettre les vraies valeurs (jamais commité)
-#define SECRET_AP_PASS  "a-changer"
-#define SECRET_NODE_KEY "a-changer-32-caracteres-hexa"
+#define SECRET_AP_SSID   "WAMIDH-STATION"
+#define SECRET_AP_PASS   "CHANGE_ME"
+#define SECRET_HOME_SSID "CHANGE_ME"
+#define SECRET_HOME_PASS "CHANGE_ME"
+#define SECRET_NODE_KEY  "CHANGE_ME"

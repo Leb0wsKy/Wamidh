@@ -34,15 +34,13 @@
 
 // WiFi créé par la station ESP32
 // Réseau créé par la station pour le nœud forêt (NE PAS changer : le nœud forêt le cherche)
-const char* AP_SSID = "WAMIDH-STATION";
-const char* AP_PASS = "VsQVa3ESNYc-";
+#include "secrets.h"   // copier secrets.example.h -> secrets.h et le remplir
 
-// Réseau que la station REJOINT pour parler au PC (partage de connexion de l'iPhone)
-const char* HOME_SSID = "TT_8A70";
-const char* HOME_PASS = "ra29659492ra";
-
-// Clé partagée avec le nœud forêt
-const char* NODE_KEY = "1ec04b74c6f3e6d0529ac68545014d5a";
+const char* AP_SSID   = SECRET_AP_SSID;
+const char* AP_PASS   = SECRET_AP_PASS;
+const char* HOME_SSID = SECRET_HOME_SSID;
+const char* HOME_PASS = SECRET_HOME_PASS;
+const char* NODE_KEY  = SECRET_NODE_KEY;
 
 // Broches
 const int PIN_LED_OK  = 27;        // LED 1 (verte) : allumée tant qu'il n'y a pas de feu

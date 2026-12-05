@@ -34,3 +34,4 @@ Fire_CV/fire_dataset/
 Fire_CV/.venv/
 Fire_CV/build/
 Fire_CV/build_log.txt
+firmware/**/secrets.h
