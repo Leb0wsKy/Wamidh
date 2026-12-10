@@ -7,7 +7,6 @@ import {
   LayersControl,
   MapContainer,
   Marker,
-  Popup,
   TileLayer,
   Tooltip,
   ZoomControl,
@@ -19,7 +18,7 @@ import { bySeverity, nodeStyle } from '../domain/nodeState'
 import { bearingLabel, distanceKm } from '../domain/navigation'
 import { Icon } from './Icon'
 import { nodeIcon, setHighlight } from './mapIcons'
-import { SensorDetails } from './SensorDetails'
+import { SensorDialog } from './SensorDialog'
 import { iconHtml } from './iconPaths'
 
 const FALLBACK_CENTER: [number, number] = [36.765, 8.65]
@@ -95,7 +94,7 @@ function ZoomWatch({ onZoom }: { onZoom: (z: number) => void }) {
   return null
 }
 
-/** Fly to a sensor asked for from the ledger, then open its popup. */
+/** Fly to a sensor asked for from the ledger, then open its details. */
 function FocusOn({
   focus,
   nodes,
@@ -138,19 +137,16 @@ export function StationMap({
   }, [map])
   const [zoom, setZoom] = useState(12)
   const markers = useRef(new Map<number, L.Marker>())
-  // Highlight by marking the marker element in place (see mapIcons.ts).
+  // The sensor whose details dialog is open (SensorDialog); it follows live updates by id.
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const selected = nodes.find((n) => n.id === selectedId) ?? null
+  const closeDetails = useCallback(() => setSelectedId(null), [])
+  // Highlight by marking the marker element in place (see mapIcons.ts); the sensor whose
+  // details are open stays highlighted too.
   useEffect(() => {
-    for (const [id, m] of markers.current) setHighlight(m.getElement(), id === highlightId)
-  }, [highlightId, nodes])
-  const openPopup = useCallback((id: number) => markers.current.get(id)?.openPopup(), [])
-  // Escape closes the open sensor popup, wherever the keyboard focus is.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') map?.closePopup()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [map])
+    for (const [id, m] of markers.current)
+      setHighlight(m.getElement(), id === highlightId || id === selectedId)
+  }, [highlightId, selectedId, nodes])
   const nodePoints = nodes.map((n): [number, number] => [n.lat, n.lon])
   const centre = nodes.length
     ? {
@@ -174,7 +170,7 @@ export function StationMap({
         ref={setMap}
       >
         <FitOnce points={nodePoints} />
-        <FocusOn focus={focus} nodes={nodes} open={openPopup} />
+        <FocusOn focus={focus} nodes={nodes} open={setSelectedId} />
         <ZoomWatch onZoom={setZoom} />
         <ZoomControl position="bottomright" />
         <TileLayer
@@ -225,8 +221,7 @@ export function StationMap({
             <LayerGroup>
               {ordered.map((n) => (
                 <Marker
-                  // A stable key: the marker is updated in place, never remounted, so an open
-                  // popup stays open while live readings arrive.
+                  // A stable key: the marker is updated in place, never remounted.
                   key={n.id}
                   ref={(m) => {
                     if (m) markers.current.set(n.id, m)
@@ -239,6 +234,7 @@ export function StationMap({
                   eventHandlers={{
                     mouseover: () => onHover?.(n.id),
                     mouseout: () => onHover?.(null),
+                    click: () => setSelectedId(n.id),
                   }}
                 >
                   {/* Data tag, like the labels beside aircraft on a radar screen: the sensor's
@@ -262,14 +258,6 @@ export function StationMap({
                       )}
                     </Tooltip>
                   )}
-                  <Popup
-                    closeButton={false}
-                    autoPanPadding={[24, 24]}
-                    className="eg-popup"
-                    maxWidth={320}
-                  >
-                    <SensorDetails node={n} now={now} onClose={() => map?.closePopup()} />
-                  </Popup>
                 </Marker>
               ))}
             </LayerGroup>
@@ -314,6 +302,7 @@ export function StationMap({
           </button>
         </div>
       )}
+      <SensorDialog node={selected} now={now} onClose={closeDetails} />
     </div>
   )
 }

@@ -47,8 +47,9 @@ function LiveUpdates({ api }: { api: EmberApi }) {
   return null
 }
 
-export function ApiProvider({ children }: { children: ReactNode }) {
-  const api = useMemo(() => createApi(), [])
+/** `api`: another backend than the laptop's (the Android app's, src/station/localApi.ts). */
+export function ApiProvider({ children, api: given }: { children: ReactNode; api?: EmberApi }) {
+  const api = useMemo(() => given ?? createApi(), [given])
   const [connected, setConnected] = useState(false)
   useEffect(() => api.onConnection(setConnected), [api])
 

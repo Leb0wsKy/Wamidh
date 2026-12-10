@@ -43,6 +43,8 @@ export interface NodeCamera {
   cam_tries?: number | null
   /** a photo is served at /api/v1/nodes/{id}/photo */
   has_photo: boolean
+  /** Android app only: the photo itself (data: URL from the station ESP32) */
+  photo_url?: string
 }
 
 export interface Gateway extends LonLat {

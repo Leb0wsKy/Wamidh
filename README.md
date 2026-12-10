@@ -172,6 +172,44 @@ When the crew marks the incident *under control* or *closed*, the simulated worl
 out. The sensors then report normal on their own, because the backend never overrides what a
 sensor reports.
 
+### Android app (phone + the two ESP32 boards, no laptop)
+
+The APK is the same dashboard as on the laptop (map with the 200 sensors, alarm, incidents, crew
+app with **Go**, residents), running on a phone connected to the station's WiFi. **Sensor 1 is
+the real node**, read live from the station ESP32; the other 199 are shown as healthy sensors.
+Acknowledge and close are also sent to the station (its siren stops, its incident closes).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1            # -> web\android\app\build\outputs\apk\debug\app-debug.apk
+powershell -ExecutionPolicy Bypass -File scripts\build-apk.ps1 -Install   # ... and install it on the emulator / USB phone
+```
+
+- **On the phone:** copy `app-debug.apk` to it and open it (allow "install unknown apps" once).
+  Join `WAMIDH-STATION` (or the iPhone hotspot the station joined): the app finds the station by
+  itself; on another network, type the address the station prints on its serial monitor.
+- **Precomputed on the laptop:** the crew routes, the spread forecast and the resident alert need
+  the backend's Python engines (road router, spread ensemble, PostGIS). They are computed by the
+  real backend for a fire at sensor 1 and bundled in `web/app-data/`; the app replays them on the
+  live fire's clock. Regenerate them after changing the configuration, placement or road data:
+  `docker compose up -d db` then `.venv\Scripts\python -m wamidh_backend.export_app`. The
+  wind is the one measured at export time (`web/app-data/meta.json`).
+- **Map background** (OpenStreetMap tiles) comes over **mobile data**: the station's WiFi has no
+  internet, so the app keeps mobile data up next to it and sends only the station's requests over
+  the WiFi. Keep mobile data on. Without signal the map background is blank; sensors, zones and
+  routes are still drawn.
+- **Sound:** touch the screen once after opening the app, so Android lets it sound the siren.
+- **Real SMS on the resident alert:** when the dispatcher confirms the alert (Habitants tab), the
+  Arabic message is also sent by SMS from the phone's SIM to the numbers in
+  `web/app-data/sms.local.json` (git-ignored: personal data), e.g. `{"to": ["+216…", "+216…"]}`,
+  then rebuild. Android asks once for the SMS permission; "sent", "delivered" or "failed" appear in
+  the incident log. Without the file, no SMS is sent.
+- **Building needs** the Android SDK and a Java 21 JDK (the script finds Eclipse Temurin 21
+  unzipped in `%LOCALAPPDATA%\Programs\temurin`, or set `JAVA21_HOME`); Java 22+ cannot run the
+  Android build.
+- **Without hardware:** `firmware\outils\station_simulee.py` + `noeud_simule.py --node 1 --photo ...`;
+  in the emulator (`%LOCALAPPDATA%\Android\Sdk\emulator\emulator.exe -avd Wamidh_Pixel_7`) type
+  `10.0.2.2:8080` as the station's address.
+
 ### Optional data
 
 - **In-app turn-by-turn navigation** needs the OpenStreetMap roads of Tunisia. Download them with

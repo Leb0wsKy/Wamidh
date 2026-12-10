@@ -35,3 +35,16 @@ Fire_CV/.venv/
 Fire_CV/build/
 Fire_CV/build_log.txt
 firmware/**/secrets.h
+
+# Phone numbers for the Android app's real SMS alert (personal data, never committed)
+web/app-data/sms.local.json
+
+# Working files for presentations, reports, posters and the paper: kept local, never pushed.
+# Only the final documents the jury reads are versioned (docs/*.pdf, docs/figures/).
+presentation/
+docs/paper/
+docs/Wamidh_methodologies_poster.png
+docs/figures/fig_node_architecture_transparent.*
+*.pptx
+*.key
+~$*

@@ -10,6 +10,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered from main.tsx, in the browser only: inside the Android app the files are
+      // already on the phone, and a service worker would keep serving the previous version.
+      injectRegister: null,
       includeAssets: ['favicon.svg', 'placement/*'],
       manifest: {
         name: 'Wamidh',
@@ -32,6 +35,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,json,geojson,woff2}'],
+        // The Android app's chunk (src/station, with its bundled data) never runs in a browser.
+        globIgnores: ['**/StationRoot-*.js'],
         runtimeCaching: [
           {
             // Map tiles: served from cache first so the crew app keeps working without signal.

@@ -89,7 +89,11 @@
     "public_alert": "Alerte publique diffusée ({{people}} habitants)",
     "camera_fire": "La caméra du capteur {{node}} confirme le feu",
     "camera_no_fire": "La caméra du capteur {{node}} ne voit pas de feu (les capteurs le détectent toujours)",
-    "camera_unavailable": "Caméra du capteur {{node}} indisponible"
+    "camera_unavailable": "Caméra du capteur {{node}} indisponible",
+    "sms_sending": "SMS d’alerte en cours d’envoi au {{to}}",
+    "sms_sent": "SMS d’alerte envoyé au {{to}}",
+    "sms_delivered": "SMS d’alerte reçu par le {{to}}",
+    "sms_failed": "SMS d’alerte non envoyé au {{to}}"
   },
   "roadType": {
     "track": "piste forestière",
@@ -373,5 +377,18 @@
     "unavailable": "Prévision indisponible",
     "fire": "Feu",
     "ignitionMark": "Éclosion estimée"
+  },
+  "stationApp": {
+    "title": "Station Wamidh",
+    "searching": "Recherche de la station Wamidh sur ce WiFi…",
+    "searchHelp": "Connectez le téléphone au WiFi de la station (WAMIDH-STATION) ou au même partage de connexion que la station.",
+    "notFound": "Aucune station trouvée sur ce WiFi.",
+    "address": "Adresse de la station",
+    "addressHelp": "Affichée sur le moniteur série de la station au démarrage, par exemple http://172.20.10.3.",
+    "connect": "Se connecter",
+    "checking": "Vérification…",
+    "failed": "Station injoignable à cette adresse ({{error}}).",
+    "retry": "Rechercher à nouveau",
+    "change": "Changer de station"
   }
 }

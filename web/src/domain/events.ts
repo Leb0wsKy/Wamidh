@@ -14,6 +14,11 @@ export function eventText(e: IncidentEvent, t: T, crewName: (crewId: number) => 
       defaultValue: e.type,
     })
   if (e.type === 'public_alert') return t('events.public_alert', { people: e.payload.people })
+  if (e.type === 'sms')
+    return t(`events.sms_${String(e.payload.status)}`, {
+      to: e.payload.to,
+      defaultValue: e.type,
+    })
   if (e.type === 'status')
     return t('events.status', { status: t(`incidentStatus.${String(e.payload.status)}`) })
   return t(`events.${e.type}`, { defaultValue: e.type })

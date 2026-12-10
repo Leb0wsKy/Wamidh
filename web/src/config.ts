@@ -40,3 +40,23 @@ export const ALERTS = {
   /** how often the Residents tab reloads the alerts in progress */
   refreshMs: 15_000,
 } as const
+
+/** The Android app: the station ESP32 feeds the dashboard directly, without the laptop (src/station). */
+export const STATION_APP = {
+  /**
+   * Where the app looks for the station, all at once. 192.168.4.1: the station's own WiFi
+   * (WAMIDH-STATION). 172.20.10.x: an iPhone hotspot that the station has joined (iPhone
+   * hotspots always use 172.20.10.1-14). Any other network: the address is typed once, as
+   * shown on the station's serial monitor.
+   */
+  candidates: [
+    'http://192.168.4.1',
+    ...Array.from({ length: 14 }, (_, i) => `http://172.20.10.${i + 1}`),
+  ],
+  /** a request the station has not answered by then counts as failed */
+  requestTimeoutMs: 4_000,
+  /** how often the app asks the station for its status */
+  pollMs: 2_000,
+  /** failed polls in a row before the app says the station is unreachable */
+  lostAfterFailures: 3,
+} as const

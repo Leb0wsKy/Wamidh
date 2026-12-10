@@ -23,3 +23,7 @@ ignite_ramp_s: 40    # smoke builds from clean air to a fire at the node in 40 s
 camera:
   timezone: Africa/Tunis
   daylight_local: ["06:30", "19:30"]   # ASSUMPTION: approximate summer day in Kroumirie
+  # On FIRE, a virtual node sends a camera report with a photo from this folder, like the real
+  # camera node (firmware/wamidh_foret). The photo comes from the Fire_CV dataset, it is not
+  # taken by the virtual node.
+  photos: simulator/photos

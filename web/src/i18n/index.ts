@@ -7,6 +7,13 @@ import fr from './locales/fr.json'
 export const LANGUAGES = ['ar', 'fr', 'en'] as const
 export type Language = (typeof LANGUAGES)[number]
 
+/** Each language in its own script, for the language menus. */
+export const LANGUAGE_NAMES: Record<Language, string> = {
+  ar: 'العربية',
+  fr: 'Français',
+  en: 'English',
+}
+
 const STORAGE_KEY = 'wamidh.lang'
 
 export function directionOf(lng: string): 'rtl' | 'ltr' {

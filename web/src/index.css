@@ -259,23 +259,6 @@ body {
   border-right-color: var(--color-ember);
 }
 
-/* Sensor popup: the card is drawn by SensorDetails; Leaflet only provides the frame. */
-.eg-popup .leaflet-popup-content-wrapper {
-  padding: 0;
-  overflow: hidden;
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgb(26 26 25 / 0.18);
-}
-.eg-popup .leaflet-popup-content {
-  margin: 0;
-  width: auto !important;
-  font-family: var(--font-sans);
-  line-height: 1.4;
-}
-.eg-popup .leaflet-popup-content p {
-  margin: 0; /* Leaflet's default 1.3em paragraph margins made the popup taller than the map */
-}
-
 /* Propagation tab: the head of the fire, an arrow along its heading. */
 .eg-head {
   color: var(--color-ember);

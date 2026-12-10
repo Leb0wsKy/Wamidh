@@ -23,7 +23,7 @@ from typing import Any
 
 import aiomqtt
 
-from wamidh_sim.node import DEFAULT_CONFIG, VirtualNode, load
+from wamidh_sim.node import DEFAULT_CONFIG, VirtualNode, load, send_camera_reports
 
 log = logging.getLogger("fleet")
 
@@ -36,7 +36,8 @@ class Fleet:
         """One sample of every node: all the messages due now."""
         return [m for node in self.nodes for m in node.messages(now)]
 
-    async def publish_forever(self, mq: dict[str, Any], sample_s: float) -> None:
+    async def publish_forever(self, cfg: dict[str, Any]) -> None:
+        mq, sample_s = cfg["mqtt"], cfg["sample_s"]
         while True:
             try:
                 async with aiomqtt.Client(
@@ -51,6 +52,8 @@ class Fleet:
                     while True:
                         for topic, payload in self.step(datetime.now(UTC)):
                             await client.publish(topic, json.dumps(payload), qos=1)
+                        for node in self.nodes:
+                            send_camera_reports(node.take_camera_reports(), cfg)
                         await asyncio.sleep(sample_s)
             except aiomqtt.MqttError as e:
                 log.error("fleet: broker unreachable (%s), retrying in 3 s", e)
@@ -59,7 +62,7 @@ class Fleet:
     async def run(self, cfg: dict[str, Any]) -> None:
         await asyncio.gather(
             *(node.serve_control() for node in self.nodes),
-            self.publish_forever(cfg["mqtt"], cfg["sample_s"]),
+            self.publish_forever(cfg),
         )
 
 

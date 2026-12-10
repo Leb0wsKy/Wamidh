@@ -4,8 +4,9 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-do
 import { useApi } from './api/context'
 import { useOpenIncidents } from './api/queries'
 import { Icon } from './components/Icon'
-import { LANGUAGES } from './i18n'
+import { LANGUAGES, LANGUAGE_NAMES } from './i18n'
 import { incidentBadge } from './domain/incident'
+import { changeStation, isApp } from './station/platform'
 import { CrewPage } from './pages/CrewPage'
 import { DispatchLayout } from './pages/DispatchLayout'
 import { IncidentsPage } from './pages/IncidentsPage'
@@ -17,12 +18,6 @@ import { StationPage } from './pages/StationPage'
 const NavigationPage = lazy(() =>
   import('./pages/NavigationPage').then((m) => ({ default: m.NavigationPage })),
 )
-
-const LANGUAGE_NAMES: Record<(typeof LANGUAGES)[number], string> = {
-  ar: 'العربية',
-  fr: 'Français',
-  en: 'English',
-}
 
 function Header() {
   const { t, i18n } = useTranslation()
@@ -83,6 +78,18 @@ function Header() {
           />
           <span className="hidden sm:inline">{connected ? t('app.live') : t('app.offline')}</span>
         </span>
+        {/* Android app: back to the station search (another station or WiFi). */}
+        {isApp() && (
+          <button
+            type="button"
+            onClick={changeStation}
+            title={t('stationApp.change')}
+            aria-label={t('stationApp.change')}
+            className="grid size-9 shrink-0 place-items-center rounded-md border border-line-strong text-ink-2 hover:text-ink"
+          >
+            <Icon name="gateway" size={18} />
+          </button>
+        )}
         <label className="flex items-center">
           <span className="sr-only">{t('app.language')}</span>
           <select
